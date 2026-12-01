@@ -292,7 +292,7 @@ def fig_populacao_objetivos(res, X_ref, folga_t=0.005):
                 r = avalia(X)
             except (ValueError, np.linalg.LinAlgError):
                 continue
-            if np.isfinite(r["E"]) and r["tmax"] >= T_MIN - folga_t:
+            if np.isfinite(r["E"]) and r["tmax"] >= T_MIN - folga_t and r["tmin"] > 0:
                 pontos.append((r["Cm"], r["E"]))
         if pontos:
             cm, ld = np.array(pontos).T

@@ -2,3 +2,14 @@ __pycache__/
 *.pyc
 resultados/
 .vscode/
+
+# LaTeX (artigo/)
+*.aux
+*.log
+*.bbl
+*.blg
+*.out
+*.synctex.gz
+artigo/artigo_overleaf.zip
+artigo/template_cobem/Template-LaTex.zip
+*-eps-converted-to.pdf

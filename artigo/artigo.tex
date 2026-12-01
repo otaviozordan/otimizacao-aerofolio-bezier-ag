@@ -1,0 +1,289 @@
+% Artigo — Projeto de Otimização via Algoritmos Genéticos (EMA801, 2026/2)
+% Template: COBEM 2025 (ABCM), https://eventos.abcm.org.br/cobem2025/templates/
+% Compilar: pdflatex artigo -> bibtex artigo -> pdflatex artigo -> pdflatex artigo
+% Figuras: geradas por ../otimiza_aerofolio_bezier.py e por figuras_artigo.py
+
+\documentclass[10pt,fleqn,a4paper,twoside]{article}
+\PassOptionsToPackage{main=brazil,brazil}{babel}   % texto em português
+\usepackage{abcm}
+\usepackage{amsmath}
+\usepackage{placeins}   % \FloatBarrier: figuras antes das conclusões
+\graphicspath{{figuras/}}
+
+% >>> PREENCHER: nomes dos cinco autores <<<
+\def\shortauthor{A. Autor, B. Autor, C. Autor, D. Autor e E. Autor}
+\def\shorttitle{Otimização de Perfis Bézier via Algoritmos Genéticos}
+
+\begin{document}
+\fphead
+\hspace*{-2.5mm}\begin{tabular}{||p{\textwidth}}
+\begin{center}
+\vspace{-4mm}
+\title{OTIMIZAÇÃO DA EFICIÊNCIA AERODINÂMICA DE PERFIS PARAMETRIZADOS POR CURVAS DE BÉZIER VIA ALGORITMOS GENÉTICOS}
+\end{center}
+\authors{Nome do Primeiro Autor} \\
+\authors{Nome do Segundo Autor} \\
+\authors{Nome do Terceiro Autor} \\
+\authors{Nome do Quarto Autor} \\
+\authors{Nome do Quinto Autor} \\
+\institution{Universidade Federal de Itajubá (UNIFEI), Av. BPS, 1303, Itajubá, MG, Brasil} \\
+\institution{e-mails dos autores} \\
+\\
+\abstract{\textbf{Resumo.} Este trabalho apresenta a otimização da forma de um perfil aerodinâmico bidimensional com o objetivo de maximizar a razão entre os coeficientes de sustentação e de arrasto em ângulo de ataque de quatro graus e número de Reynolds de um milhão. O extradorso e o intradorso são descritos por curvas de Bézier de oitavo grau cujas ordenadas dos pontos de controle internos formam um vetor de catorze variáveis de projeto, limitadas a uma faixa em torno do perfil NACA 2412. O desempenho de cada candidato é obtido por um método de painéis de Hess-Smith acoplado a um modelo integral de camada limite, com os métodos de Thwaites e de Head, o critério de transição de Michel e o arrasto calculado pela fórmula de Squire-Young. O problema inclui restrições de coeficiente de momento, tratado pelo método da épsilon-restrição, de espessura máxima, de espessura na região traseira, de ângulo do bordo de fuga e de ausência de separação turbulenta, impostas por penalidade estática. Perfis cujas superfícies se cruzam são descartados antes da análise, pois o método de painéis produz para eles valores sem significado físico que o algoritmo passaria a explorar. A otimização é feita por um algoritmo genético de codificação real com seleção por torneio, cruzamento BLX-alfa, mutação gaussiana e elitismo. Foram realizadas seis rodadas variando o tamanho da população, o número de gerações, as probabilidades de cruzamento e de mutação e o elitismo. A configuração final, com oitenta indivíduos e cento e vinte gerações, produziu um perfil com eficiência 51,9\% superior à do perfil de referência, resultado de maior arqueamento e do deslocamento da transição laminar-turbulenta para jusante, com a restrição de momento ativa. A análise fora do ponto de projeto mostra, porém, que o ganho é concentrado no ângulo de projeto, o que motiva formulações com múltiplos pontos de operação.}\\
+\\
+\keywords{\textbf{Palavras-chave:} algoritmos genéticos, otimização aerodinâmica, curvas de Bézier, método de painéis, camada limite}\\
+\end{tabular}
+
+% =============================================================================
+\section{INTRODUÇÃO}
+
+A eficiência aerodinâmica $E = C_l/C_d$, razão entre os coeficientes de sustentação e de arrasto, determina diretamente o alcance e a autonomia de uma aeronave e é por isso um dos objetivos mais usuais no projeto de perfis. As famílias clássicas de perfis, como a NACA de quatro dígitos~\citep{abbott1959}, são descritas por poucos parâmetros (espessura, arqueamento e sua posição), o que facilita a busca mas restringe o espaço de formas possíveis. Para explorar geometrias mais gerais foram propostas parametrizações como PARSEC~\citep{sobieczky1998}, CST~\citep{kulfan2008} e as baseadas em curvas de Bézier~\citep{derksen2010}, nas quais poucos pontos de controle geram superfícies suaves com controle local da forma~\citep{farin2002}.
+
+A função objetivo resultante é não linear, possivelmente multimodal e avaliada por um código numérico que não fornece gradientes e que pode falhar para certas geometrias. Esse cenário favorece heurísticas de busca global como os Algoritmos Genéticos (AGs)~\citep{holland1975,goldberg1989}, que operam sobre uma população de soluções e exigem apenas o valor da aptidão de cada indivíduo.
+
+Este trabalho maximiza a eficiência de um perfil parametrizado por curvas de Bézier, com catorze variáveis de projeto, usando um AG de codificação real. Diferentemente da formulação com as três variáveis NACA, a forma do perfil é livre dentro de limites em torno do NACA 2412, e o modelo aerodinâmico inclui efeitos viscosos por meio de uma camada limite integral. São impostas restrições de momento de arfagem, de espessura e de exequibilidade do bordo de fuga. O artigo está organizado da seguinte forma: a Seção~2 descreve a modelagem do problema; a Seção~3, o AG e a escolha de seus parâmetros; a Seção~4 apresenta e discute as rodadas exploratórias e a otimização final; e a Seção~5 resume as conclusões.
+
+% =============================================================================
+\section{MODELAGEM DO PROBLEMA}
+
+\subsection{Parametrização geométrica}
+
+Cada superfície do perfil, de corda unitária, é uma curva de Bézier de grau $n = 8$,
+\begin{equation}
+\mathbf{P}(u) = \sum_{i=0}^{n} \binom{n}{i} u^{i} (1-u)^{n-i}\, \mathbf{P}_i, \qquad 0 \leq u \leq 1,
+\label{Eq:bezier}
+\end{equation}
+em que $\mathbf{P}_i = (x_i, y_i)$ são os pontos de controle e $u$ é o parâmetro da curva. As abscissas dos pontos de controle são fixas: $\mathbf{P}_0 = (0,0)$ no bordo de ataque (BA); $\mathbf{P}_1 = (0, y_1)$, que impõe tangente vertical no BA e controla seu raio; $\mathbf{P}_2$ a $\mathbf{P}_7$ com $x_k = \tfrac{1}{2}\left[1-\cos\left(\pi (k-1)/7\right)\right]$, espaçamento cosseno que concentra pontos nas extremidades; e $\mathbf{P}_8 = (1,0)$ no bordo de fuga (BF). As variáveis de projeto são as sete ordenadas livres do extradorso e as sete do intradorso,
+\begin{equation}
+X = \left[\, y_{u1}, \dots, y_{u7},\ y_{l1}, \dots, y_{l7} \,\right]^{T},
+\label{Eq:X}
+\end{equation}
+conforme ilustra a Fig.~\ref{Fig:parametrizacao}. Cada superfície é discretizada com 60 pontos distribuídos em cosseno no parâmetro $u$, o que resulta em 118 painéis.
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=15cm]{parametrizacao.pdf}
+\caption{Parametrização do perfil: curvas de Bézier e polígonos de controle ajustados ao NACA 2412; as catorze ordenadas $y_{uk}$ e $y_{lk}$ são as variáveis de projeto}
+\label{Fig:parametrizacao}
+\end{figure}
+
+O perfil de referência é o NACA 2412~\citep{abbott1959}, cujas coordenadas são aproximadas por mínimos quadrados na parametrização da Eq.~(\ref{Eq:bezier}), gerando o vetor $X_{ref}$. Os limites laterais são $X_{ref} - \Delta \leq X \leq X_{ref} + \Delta$, com $\Delta = 0{,}04$, e adicionalmente $y_{u1} \geq 0{,}005$ e $y_{l1} \leq -0{,}005$ para garantir um raio de BA positivo.
+
+\subsection{Modelo aerodinâmico}
+
+O escoamento potencial incompressível é resolvido pelo método de painéis de Hess-Smith~\citep{hess1967,katz2001}: cada um dos $N$ painéis retos recebe uma distribuição de fontes de intensidade constante $q_j$, e todos compartilham uma circulação uniforme $\gamma$. As $N+1$ incógnitas são obtidas impondo velocidade normal nula nos pontos de controle dos painéis e a condição de Kutta, $V_{t,1} = -V_{t,N}$, nos dois painéis adjacentes ao BF. Da velocidade tangencial $V_t$ obtém-se $C_p = 1 - (V_t/V_\infty)^2$, e a integração da pressão fornece $C_l$ e o coeficiente de momento em relação a um quarto da corda, $C_m$.
+
+O arrasto é estimado por um modelo integral de camada limite aplicado a cada superfície, a partir do ponto de estagnação e com a velocidade externa $u_e(s)$ dada pelo método de painéis~\citep{moran1984}. No trecho laminar, a espessura de quantidade de movimento $\theta$ segue o método de Thwaites~\citep{thwaites1949},
+\begin{equation}
+\theta^2(s) = \frac{0{,}45\,\nu}{u_e^{6}} \int_0^{s} u_e^{5}\, ds, \qquad \lambda = \frac{\theta^{2}}{\nu}\frac{du_e}{ds},
+\label{Eq:thwaites}
+\end{equation}
+em que $\nu$ é a viscosidade cinemática e $\lambda$ o parâmetro de gradiente de pressão. A transição é prevista pelo critério de Michel~\citep{michel1951}, $Re_\theta > 1{,}174\,(1 + 22\,400/Re_x)\,Re_x^{0{,}46}$, ou imposta quando há separação laminar ($\lambda < -0{,}09$). O trecho turbulento é integrado pelo método de entranhamento de Head~\citep{head1958}, com o atrito de Ludwieg-Tillmann, e a separação turbulenta é identificada quando o fator de forma $H$ ultrapassa 2,4. A integração é interrompida em $x/c = 0{,}98$, antes da estagnação potencial no BF, e o arrasto de cada superfície é calculado pela fórmula de Squire-Young~\citep{squire1938},
+\begin{equation}
+C_d = \sum_{\text{ext., int.}} 2\,\theta_{BF} \left( \frac{u_{e,BF}}{V_\infty} \right)^{(H_{BF}+5)/2}.
+\label{Eq:squire}
+\end{equation}
+
+\subsection{Formulação do problema de otimização}
+
+O problema é maximizar a eficiência no ponto de projeto $\alpha = 4^{\circ}$, $Re = 10^{6}$:
+\begin{equation}
+\begin{aligned}
+\max_{X} \quad & E(X) = C_l(X)/C_d(X) \\
+\text{sujeito a} \quad & |C_m| \leq 0{,}10, \quad t_{max} \geq 0{,}12, \quad t(0{,}8) \geq 0{,}03, \quad t(0{,}9) \geq 0{,}015, \\
+& 8^{\circ} \leq \beta_{BF} \leq 25^{\circ}, \quad t(x) > 0 \ \ \forall x, \quad \text{sem separação turbulenta}, \\
+& X_{ref} - \Delta \leq X \leq X_{ref} + \Delta,
+\end{aligned}
+\label{Eq:problema}
+\end{equation}
+em que $t(x)$ é a distribuição de espessura, $t_{max}$ seu máximo e $\beta_{BF}$ o ângulo do BF. O momento é tratado pelo método da $\varepsilon$-restrição~\citep{haimes1971}: em vez de compor um segundo objetivo, $|C_m|$ é limitado por um valor $\varepsilon = 0{,}10$, e variar $\varepsilon$ permite traçar a fronteira de Pareto entre $E$ e $C_m$. A espessura mínima garante rigidez estrutural e volume interno. As duas restrições traseiras definem um BF exequível: como a tangente de uma curva de Bézier na extremidade é a reta $\mathbf{P}_7\mathbf{P}_8$, o ângulo do BF depende apenas das ordenadas $y_{u7}$ e $y_{l7}$,
+\begin{equation}
+\beta_{BF} = \arctan\frac{y_{u7}}{1 - x_7} - \arctan\frac{y_{l7}}{1 - x_7}.
+\label{Eq:angulo}
+\end{equation}
+O limite inferior evita bordos finos demais, frágeis e difíceis de fabricar. O limite superior mantém o perfil dentro da validade do modelo: como a camada limite é interrompida em $x/c = 0{,}98$, ela não percebe o forte gradiente adverso de um BF rombudo, e em testes preliminares o AG convergia para ângulos próximos de $80^{\circ}$.
+
+\subsection{Tratamento das restrições}
+
+As restrições de desigualdade entram na aptidão por penalidade estática~\citep{coello2002},
+\begin{equation}
+F(X) = E(X) - r\,\phi(X), \qquad \phi = \sum_{j} w_j \max\left(0,\, g_j(X)\right),
+\label{Eq:aptidao}
+\end{equation}
+em que $g_j \leq 0$ são as restrições normalizadas, $w_j$ seus pesos (unitário para as restrições geométricas, com o ângulo em radianos, 0,05 para a separação e 0,1 para o momento) e $r = 10^{4}$ o fator de penalidade. A restrição $t(x) > 0$ recebe tratamento diferente: se as superfícies se cruzam, o contorno se auto-intercepta e o método de painéis retorna valores sem significado físico. Em uma versão inicial do código, em que essa restrição também era penalizada, o AG convergiu para perfis com bordo de fuga cruzado, com $C_l \approx 19$ e $E \approx 3{,}6 \times 10^{4}$, valores que superavam qualquer penalidade. Por isso esses indivíduos recebem $F = -10^{6}$ antes da análise aerodinâmica (pena de morte), estratégia também adotada para falhas numéricas do modelo. A Figura~\ref{Fig:fluxograma} resume o acoplamento entre o AG e a avaliação de cada indivíduo.
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=13.5cm]{fluxograma.pdf}
+\caption{Fluxograma da otimização: avaliação de cada indivíduo (geometria, verificação geométrica, método de painéis e camada limite) e operadores genéticos}
+\label{Fig:fluxograma}
+\end{figure}
+
+% =============================================================================
+\section{METODOLOGIA}
+
+\subsection{Algoritmos genéticos}
+
+Os AGs, propostos por~\citet{holland1975} e difundidos por~\citet{goldberg1989}, imitam a seleção natural: uma população de soluções candidatas evolui ao longo de gerações pela aplicação de operadores de seleção, que favorecem os indivíduos mais aptos, de cruzamento, que combinam a informação de dois pais, e de mutação, que introduz variações aleatórias e preserva a diversidade. Por trabalharem apenas com valores da aptidão, sem gradientes, e por explorarem várias regiões do espaço de busca simultaneamente, são adequados a problemas multimodais e a modelos do tipo caixa-preta.
+
+\subsection{Operadores utilizados}
+
+Como as variáveis são contínuas, adotou-se a codificação real, em que cada gene é diretamente uma ordenada de ponto de controle. A população inicial é sorteada uniformemente entre os limites laterais. A seleção é feita por torneio binário: dois indivíduos são sorteados e o mais apto torna-se pai. O cruzamento BLX-$\alpha$~\citep{eshelman1993}, aplicado com probabilidade $p_c$, gera cada gene do filho uniformemente no intervalo $[\min(p_1,p_2) - \alpha d,\ \max(p_1,p_2) + \alpha d]$, com $d = |p_1 - p_2|$ e $\alpha = 0{,}5$, o que permite gerar filhos também fora do segmento entre os pais. Na mutação gaussiana, cada gene é perturbado com probabilidade $p_m$ por um valor sorteado de uma distribuição normal com desvio padrão igual a 10\% da largura de seu intervalo, e o resultado é truncado aos limites. Por fim, no elitismo~\citep{dejong1975} os $n_e$ melhores indivíduos de cada geração passam inalterados à seguinte, o que impede a perda da melhor solução encontrada.
+
+\subsection{Configuração dos parâmetros}
+
+A literatura oferece faixas de referência para os parâmetros. \citet{dejong1975} recomendou população da ordem de 50 indivíduos e $p_c = 0{,}6$; \citet{grefenstette1986}, otimizando os próprios parâmetros do AG, obteve população de 30 e $p_c = 0{,}95$; e~\citet{goldberg1989} indica $p_c$ entre 0,6 e 0,9. Para a mutação gene a gene, \citet{back1993} mostrou que taxas da ordem de $1/n$, com $n$ o número de variáveis, são próximas do ótimo; com $n = 14$, isso corresponde a $p_m \approx 0{,}07$. Com base nessas referências, definiu-se uma configuração-base (população 50, 80 gerações, $p_c = 0{,}8$, $p_m = 0{,}10$, dois indivíduos de elite) e cinco variações, cada uma alterando um único parâmetro (Tab.~\ref{Tab:rodadas}). Na configuração final (R6), aumentaram-se a população e o número de gerações para ampliar a exploração de um espaço de 14 dimensões, e adotou-se $p_c = 0{,}9$, dentro da faixa de Goldberg e próximo do valor de Grefenstette. A taxa $p_m = 0{,}10$ é ligeiramente superior a $1/n$, para compensar a perda de diversidade causada pelo elitismo. Todas as rodadas usam a mesma semente do gerador de números aleatórios.
+
+% =============================================================================
+\section{RESULTADOS E DISCUSSÕES}
+
+\subsection{Rodadas exploratórias}
+
+A Tabela~\ref{Tab:rodadas} resume as configurações e o melhor indivíduo de cada rodada, e a Fig.~\ref{Fig:comparacao} compara a convergência do melhor indivíduo. O melhor indivíduo da população inicial tem $E = 82{,}0$ em R1 e $E = 92{,}1$ nas demais rodadas, e, com exceção de R5, todas superam o NACA 2412 ($E = 87{,}7$) nas primeiras gerações.
+
+\begin{table}[!htb]
+\centering
+\caption{Configurações do AG e melhor indivíduo de cada rodada ($\alpha = 4^{\circ}$, $Re = 10^6$). \protect\\ NACA 2412: $C_l = 0{,}733$, $C_d = 0{,}00836$, $C_m = -0{,}058$, $E = 87{,}7$}
+\label{Tab:rodadas}
+\begin{tabular}{l|c|c|c|c|c|c|c|c|c|c}
+\hline
+\textbf{Rodada} & \textbf{Pop.} & \textbf{Ger.} & $\boldsymbol{p_c}$ & $\boldsymbol{p_m}$ & \textbf{Elite} & \textbf{Avaliações} & $\boldsymbol{C_l}$ & $\boldsymbol{C_d}$ & $\boldsymbol{C_m}$ & $\boldsymbol{E}$ \\
+\hline
+R1 & 20 & 50  & 0,8 & 0,10 & 1 & 1\,020 & 0,934 & 0,00733 & $-0{,}095$ & 127,4 \\
+R2 (base) & 50 & 80 & 0,8 & 0,10 & 2 & 4\,050 & 0,966 & 0,00722 & $-0{,}101$ & 133,8 \\
+R3 & 50 & 80  & 0,6 & 0,10 & 2 & 4\,050 & 0,987 & 0,00805 & $-0{,}100$ & 122,6 \\
+R4 & 50 & 80  & 0,8 & 0,30 & 2 & 4\,050 & 0,938 & 0,00724 & $-0{,}094$ & 129,5 \\
+R5 & 50 & 80  & 0,8 & 0,10 & 0 & 4\,050 & 0,974 & 0,00827 & $-0{,}098$ & 117,7 \\
+\textbf{R6 (final)} & \textbf{80} & \textbf{120} & \textbf{0,9} & \textbf{0,10} & \textbf{2} & \textbf{9\,680} & \textbf{0,964} & \textbf{0,00724} & $\boldsymbol{-0{,}099}$ & \textbf{133,2} \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=15cm]{comparacao_rodadas.pdf}
+\caption{(a) Melhor aptidão por geração em cada rodada; (b) eficiência do melhor indivíduo ao final de cada rodada}
+\label{Fig:comparacao}
+\end{figure}
+
+A população reduzida de R1 estagnou em $E = 127{,}4$ a partir da geração 43, com apenas um quarto das avaliações da configuração-base. A redução de $p_c$ para 0,6 em R3 diminuiu a recombinação de boas características entre indivíduos e resultou no segundo pior desempenho ($E = 122{,}6$). A mutação elevada de R4 ($p_m = 0{,}30$) manteve a população mais dispersa, com mais indivíduos penalizados, o que se reflete em uma aptidão média final negativa, embora o melhor indivíduo ($E = 129{,}5$) tenha ficado próximo da base. O efeito mais nítido é o da ausência de elitismo em R5 (Fig.~\ref{Fig:convergencia}a): sem a preservação do melhor indivíduo, a melhor aptidão oscila e chega a cair de 92,1 para 75,0 nas dez primeiras gerações, e a rodada termina com o pior resultado ($E = 117{,}7$). Os melhores indivíduos de R2 e R3 violam levemente a restrição de momento ($|C_m| = 0{,}101$ e $0{,}100$), violações da ordem de $10^{-4}$ que a penalidade estática tolera.
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=8.4cm]{convergencia_R5_sem_elitismo.pdf}
+\includegraphics[width=8.4cm]{convergencia_R6_final.pdf}
+\caption{Aptidão do melhor indivíduo e média da população por geração: (a) R5, sem elitismo; (b) R6, otimização final}
+\label{Fig:convergencia}
+\end{figure}
+
+\subsection{Otimização final}
+
+A rodada R6 forneceu o melhor indivíduo viável, com $E = 133{,}2$ e sem violação de restrições. A Figura~\ref{Fig:convergencia}b mostra que o melhor indivíduo atinge 95\% do ganho total na geração 63 e praticamente estabiliza a partir da geração 100. A média da população sobe rapidamente nas primeiras 20 gerações e depois oscila entre cerca de 50 e 105: a cada geração, o cruzamento e a mutação geram alguns indivíduos penalizados, aos quais a média é sensível. O R2 alcançou eficiência semelhante ($E = 133{,}8$), mas com leve violação do momento, o que indica que, para este problema, a configuração-base já se aproxima da melhor solução encontrada. O vetor ótimo é apresentado na Tab.~\ref{Tab:otimo}: cinco das catorze variáveis terminaram no limite lateral ($y_{u3}$, $y_{u4}$, $y_{u5}$, $y_{l2}$ e $y_{l5}$), sinal de que limites mais amplos poderiam levar a ganhos adicionais.
+
+\begin{table}[!htb]
+\centering
+\caption{Vetor de variáveis de projeto do NACA 2412 ajustado e do perfil ótimo (R6). \protect\\ $^{*}$ Variável no limite lateral}
+\label{Tab:otimo}
+\begin{tabular}{c|c|c||c|c|c}
+\hline
+\textbf{Variável} & \textbf{NACA 2412} & \textbf{Ótimo} & \textbf{Variável} & \textbf{NACA 2412} & \textbf{Ótimo} \\
+\hline
+$y_{u1}$ & 0,03547 & 0,03816 & $y_{l1}$ & $-0{,}01958$ & $-0{,}01076$ \\
+$y_{u2}$ & 0,03965 & 0,02607 & $y_{l2}$ & $-0{,}06101$ & $-0{,}02101^{*}$ \\
+$y_{u3}$ & 0,12858 & 0,16858$^{*}$ & $y_{l3}$ & $-0{,}04320$ & $-0{,}02193$ \\
+$y_{u4}$ & 0,08306 & 0,12306$^{*}$ & $y_{l4}$ & $-0{,}04999$ & $-0{,}04230$ \\
+$y_{u5}$ & 0,07607 & 0,11607$^{*}$ & $y_{l5}$ & $-0{,}02528$ & $0{,}01314^{*}$ \\
+$y_{u6}$ & 0,03982 & 0,00994 & $y_{l6}$ & $-0{,}01479$ & $0{,}00989$ \\
+$y_{u7}$ & 0,01044 & 0,01649 & $y_{l7}$ & $-0{,}00386$ & $-0{,}00138$ \\
+\hline
+\end{tabular}
+\end{table}
+
+A Figura~\ref{Fig:geometria} compara as geometrias. O perfil ótimo mantém a espessura praticamente no mínimo admissível ($t_{max} = 12{,}04\%$ em $0{,}33c$) e mais que dobra o arqueamento máximo, de 2,0\% para cerca de 4,3\% da corda, em posição semelhante ($\approx 0{,}40c$). O ângulo do BF passou de $16{,}4^{\circ}$ para $20{,}0^{\circ}$ e a espessura em $0{,}9c$ de 0,027 para 0,017, ambos dentro dos limites impostos. A Tabela~\ref{Tab:desempenho} resume o desempenho: o aumento de 31,6\% em $C_l$, consequência do maior arqueamento, foi acompanhado de redução de 13,4\% em $C_d$, e a eficiência cresceu 51,9\%. O maior arqueamento também torna o momento mais negativo, e a restrição $|C_m| \leq 0{,}10$ ficou ativa ($C_m = -0{,}099$), o que confirma que é ela que limita o ganho de sustentação.
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=12cm]{geometria.pdf}
+\caption{Perfil ótimo (R6) e NACA 2412: (a) geometria e polígono de controle; (b) distribuição de espessura; (c) linha média}
+\label{Fig:geometria}
+\end{figure}
+
+\begin{table}[!htb]
+\centering
+\caption{Desempenho do perfil de referência e do perfil ótimo no ponto de projeto}
+\label{Tab:desempenho}
+\begin{tabular}{l|c|c|c}
+\hline
+\textbf{Grandeza} & \textbf{NACA 2412} & \textbf{Ótimo (R6)} & \textbf{Variação} \\
+\hline
+$C_l$ & 0,733 & 0,964 & +31,6\% \\
+$C_d$ & 0,00836 & 0,00724 & $-13{,}4\%$ \\
+$C_m$ & $-0{,}058$ & $-0{,}099$ & -- \\
+$E = C_l/C_d$ & 87,7 & 133,2 & +51,9\% \\
+Transição no extradorso, $x/c$ & 0,263 & 0,409 & -- \\
+Transição no intradorso, $x/c$ & 0,878 & 0,974 & -- \\
+\hline
+\end{tabular}
+\end{table}
+
+A redução do arrasto é explicada pela distribuição de pressão (Fig.~\ref{Fig:cp}). No perfil ótimo, o pico de sucção do extradorso é menor ($C_{p,min} = -1{,}27$ contra $-1{,}49$) e desloca-se do bordo de ataque para $x/c \approx 0{,}20$, estendendo a região de gradiente de pressão favorável; com isso, a transição desloca-se de $0{,}26c$ para $0{,}41c$ no extradorso e de $0{,}88c$ para $0{,}97c$ no intradorso. Com uma parcela maior da superfície em regime laminar, o atrito diminui, mesmo com a maior sustentação.
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=9cm]{distribuicao_cp.pdf}
+\caption{Distribuição do coeficiente de pressão em $\alpha = 4^{\circ}$; os triângulos indicam a transição laminar-turbulenta}
+\label{Fig:cp}
+\end{figure}
+
+\subsection{Comportamento fora do ponto de projeto}
+
+As polares da Fig.~\ref{Fig:polares} mostram que o perfil ótimo tem sustentação maior em toda a faixa de $-2^{\circ}$ a $10^{\circ}$ e eficiência superior à do NACA 2412 até o ponto de projeto. Logo acima de $\alpha = 4^{\circ}$, porém, a eficiência cai abruptamente, de 133,2 para 86,2 em $\alpha = 4{,}5^{\circ}$, porque a transição no extradorso salta de $0{,}41c$ para o bordo de ataque; a partir daí, a eficiência do perfil ótimo fica ligeiramente abaixo da do NACA 2412 (90,3 em $4{,}5^{\circ}$). O ótimo explora, portanto, uma região estreita de escoamento laminar estendido que existe apenas próximo do ângulo de projeto. Esse é um comportamento típico da otimização em um único ponto de operação, que se agrava pelo fato de o critério de transição de Michel ser sensível a pequenas variações do gradiente de pressão. Uma formulação com média ponderada da eficiência em vários ângulos de ataque produziria um perfil mais robusto.
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=11cm]{polares.pdf}
+\caption{Polares do perfil ótimo e do NACA 2412 entre $-2^{\circ}$ e $10^{\circ}$: (a) sustentação; (b) polar de arrasto; (c) eficiência; (d) momento}
+\label{Fig:polares}
+\end{figure}
+
+\subsection{Histórico da população}
+
+A Figura~\ref{Fig:historico} mostra a faixa ocupada pela população em cada variável ao longo das gerações de R6. A variável $y_{u3}$ é a primeira a convergir: por volta da geração 20, a população já ocupa apenas 12\% de seu intervalo, junto ao limite superior, seguida por $y_{u4}$. Essas ordenadas definem o arqueamento da região dianteira e central do extradorso, que mais contribui para a sustentação. Já $y_{u1}$, que controla o raio do BA, e várias ordenadas do intradorso continuam dispersas ao final, o que indica menor sensibilidade da aptidão a essas variáveis. A Figura~\ref{Fig:populacao} mostra a população no plano $C_m \times E$: a geração inicial é dispersa, e as gerações seguintes concentram-se junto à fronteira $C_m = -0{,}10$, o que evidencia o conflito entre eficiência e momento que justifica o uso da $\varepsilon$-restrição.
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=17cm]{historico_variaveis.pdf}
+\caption{Evolução das variáveis de projeto na rodada R6: faixa e média da população, melhor indivíduo de cada geração e valor do NACA 2412}
+\label{Fig:historico}
+\end{figure}
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=8.5cm]{populacao_objetivos.pdf}
+\caption{População da rodada R6 no plano $C_m \times C_l/C_d$ em quatro gerações; a linha pontilhada indica a restrição $C_m = -0{,}10$}
+\label{Fig:populacao}
+\end{figure}
+
+\FloatBarrier
+% =============================================================================
+\section{CONCLUSÕES}
+
+Um algoritmo genético de codificação real, acoplado a um método de painéis com camada limite integral, foi aplicado à otimização de um perfil parametrizado por curvas de Bézier com catorze variáveis. A configuração final (população 80, 120 gerações, $p_c = 0{,}9$, $p_m = 0{,}10$, dois indivíduos de elite) produziu um perfil com eficiência 51,9\% superior à do NACA 2412 em $\alpha = 4^{\circ}$ e $Re = 10^{6}$, com a restrição de momento ativa e todas as restrições geométricas atendidas. O ganho resulta do aumento do arqueamento e do deslocamento da transição para jusante.
+
+Entre os parâmetros do AG, o elitismo teve o efeito mais forte: sem ele, a melhor solução oscilou e a rodada teve o pior resultado. A probabilidade de cruzamento reduzida e a população pequena também pioraram o desempenho, enquanto a configuração-base já se aproximou do resultado final, com menos da metade das avaliações.
+
+O trabalho mostrou ainda que o tratamento das restrições deve considerar os limites de validade do modelo: sem a exclusão de perfis com superfícies cruzadas e sem limites para o ângulo do BF, o AG convergia para geometrias em que o modelo aerodinâmico falha. Como trabalhos futuros, sugerem-se a otimização em múltiplos pontos de operação, para corrigir a queda de eficiência fora do ângulo de projeto, a construção da fronteira de Pareto $E \times C_m$ variando $\varepsilon$, a verificação do perfil ótimo com um código de maior fidelidade, como o XFOIL~\citep{drela1989}, e a repetição das rodadas com várias sementes, para avaliar a variabilidade estatística dos resultados.
+
+% =============================================================================
+\section{REFERÊNCIAS}
+\label{Sec:references}
+
+\bibliographystyle{abcm}
+\renewcommand{\refname}{}
+\bibliography{referencias}
+
+\section{AVISO DE RESPONSABILIDADE}
+
+Os autores são os únicos responsáveis pelo material impresso incluído neste artigo.
+
+\end{document}
