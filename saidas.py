@@ -6,7 +6,7 @@ import os
 import numpy as np
 
 from config import (ALPHA_DEG, RE, CM_MAX, T_MIN, T_TRASEIRA_MIN, X_TRASEIRA,
-                    N_CP, DELTA, PASTA_RESULTADOS)
+                    T_BF_MIN, X_BF, ANGULO_BF_MIN, ANGULO_BF_MAX, N_CP, DELTA, PASTA_RESULTADOS)
 from geometria import NOMES_VARIAVEIS, gera_perfil
 from problema import LIM_INF, LIM_SUP, avalia
 from graficos import descreve_config
@@ -28,6 +28,8 @@ def texto_relatorio(resumo, nome_melhor, X_ref):
     escreve("  Objetivo         : maximizar Cl/Cd")
     escreve(f"  Restrições       : |Cm| <= {CM_MAX}, t/c >= {T_MIN}, "
             f"t({X_TRASEIRA}c) >= {T_TRASEIRA_MIN}, sem separação")
+    escreve(f"  Bordo de fuga    : t({X_BF}c) >= {T_BF_MIN}, "
+            f"{ANGULO_BF_MIN:g}° <= ângulo do BF <= {ANGULO_BF_MAX:g}°")
 
     # --- Tabela das rodadas ---
     escreve("")
@@ -62,6 +64,8 @@ def texto_relatorio(resumo, nome_melhor, X_ref):
     grandezas = [("Cl", "Cl", ".4f", True), ("Cd", "Cd", ".5f", True),
                  ("Cm", "Cm (c/4)", "+.4f", True), ("E", "Cl/Cd", ".2f", True),
                  ("tmax", "t/c máx.", ".4f", False),
+                 ("t_bf", f"t/c em x/c = {X_BF}", ".4f", False),
+                 ("angulo_bf", "Ângulo do BF [graus]", ".1f", False),
                  ("xtr_ext", "Transição extradorso x/c", ".3f", False),
                  ("xtr_int", "Transição intradorso x/c", ".3f", False)]
     for chave, rotulo, fmt, mostra_variacao in grandezas:

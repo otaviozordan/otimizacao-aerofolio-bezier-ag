@@ -55,6 +55,17 @@ def espessura_e_arqueamento(X, xs=np.linspace(0.005, 0.995, 200), n=N_PTS):
     return xs, y_ext - y_int, (y_ext + y_int) / 2
 
 
+def angulo_bordo_fuga(X):
+    """Ângulo do bordo de fuga [graus] entre as tangentes das duas superfícies.
+
+    A tangente de uma Bézier na extremidade é a reta P_N → P_N+1, logo o ângulo
+    depende só do último ponto de controle livre de cada superfície.
+    """
+    y_ext, y_int = separa_superficies(X)
+    dx = 1.0 - X_CONTROLE[-2]
+    return np.degrees(np.arctan2(y_ext[-2], dx) - np.arctan2(y_int[-2], dx))
+
+
 # --- Perfil de referência ----------------------------------------------------
 def naca4(m, p, t, n=120):
     """Coordenadas de um NACA de 4 dígitos: (xu, yu, xl, yl)."""

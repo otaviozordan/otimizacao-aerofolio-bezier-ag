@@ -8,7 +8,9 @@ de Bézier, com |Cm| limitado, usando um AG de codificação real.
 - **Aerodinâmica:** painéis de Hess-Smith (escoamento potencial) + camada limite
   integral (Thwaites / Michel / Head) e arrasto de Squire-Young.
 - **Restrições:** |Cm| ≤ `CM_MAX`, t/c ≥ `T_MIN`, espessura mínima na região traseira,
-  sem separação turbulenta (via penalidade).
+  bordo de fuga exequível (t(`X_BF`) ≥ `T_BF_MIN` e `ANGULO_BF_MIN` ≤ ângulo do BF ≤
+  `ANGULO_BF_MAX`), sem separação turbulenta (via penalidade). Perfis com superfícies
+  cruzadas (t ≤ 0) são descartados antes da análise aerodinâmica.
 
 ## Como rodar
 
